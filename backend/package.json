@@ -1,0 +1,21 @@
+{
+  "name": "logsentinel-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Authentication log analyzer API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "check": "node --check server.js && node --check config/db.js && node --check models/LogReport.js && node --check utils/logParser.js && node --check controllers/reportController.js && node --check routes/reportRoutes.js && node --check middleware/errorHandler.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongoose": "^8.9.5"
+  }
+}
