@@ -1,45 +1,51 @@
-# LogSentinel — SSH & Authentication Threat Log Analyzer
+# LogSentinel — SOC Threat Intelligence & Auth Log Analyzer
 
-**LogSentinel** is a full-stack MERN (MongoDB, Express.js, React.js, Node.js) Security Operations Center (SOC) web application designed to parse raw SSH and authentication logs, detect malicious login patterns, classify threat severity, and persist structured investigation reports.
+**LogSentinel** is a full-stack MERN (MongoDB, Express.js, React.js, Node.js) Security Operations Center (SOC) web application designed to authenticate security analysts, ingest raw SSH and authentication logs, detect malicious login patterns, enrich suspicious IPs with network/region context, and persist structured investigation reports.
 
 ---
 
 ## 1. Problem Statement & Core Workflows
 
-System administrators and SOC analysts frequently inspect raw `auth.log` or SSH daemon logs manually to spot intrusion attempts—a slow, repetitive, and error-prone process. **LogSentinel** automates log ingestion, threat pattern detection, and report management through an end-to-end pipeline:
+System administrators and SOC analysts frequently inspect raw `auth.log` or SSH daemon logs manually to identify intrusion attempts—a slow, repetitive, and error-prone workflow. **LogSentinel** automates end-to-end log triage through a structured SOC pipeline:
 
-1. **Flexible Log Ingestion:** Analysts enter a log source identifier (e.g., `production-edge-01`) alongside raw authentication log text, upload `.log` or `.txt` files (up to 1 MB with automatic filename and content population), or load built-in realistic attack samples with one click.
+1. **Analyst Authentication & Access Control:** Analysts register or sign in via JWT-backed authentication (`bcrypt` password hashing) before accessing protected report endpoints and dashboard workspaces.
 
-2. **Automated SSH Log Parsing & Threat Detection:** The backend parser processes both syslog-timestamped and timestamp-free SSH failure records, skips malformed lines safely without crashing, and evaluates three security detection rules:
+2. **Multi-Mode Log Ingestion:** Analysts submit a log source identifier (e.g., `production-edge-01`) via three flexible input modes:
+   - **Paste Raw Logs** or load built-in realistic SSH attack samples with one click.
+   - **Upload `.log` / `.txt` Files** (up to 1 MB with automatic filename and content population).
+   - **Live Attack Stream Simulator** that streams realistic SSH failure lines in real time before analysis.
+
+3. **Automated SSH Log Parsing & Threat Detection:** The backend parser processes both syslog-timestamped and timestamp-free SSH failure records, skips malformed lines safely without crashing, and evaluates three core detection rules:
    - **Brute-Force Attack (`High`):** `>= 3` failed login attempts originating from a single IP address.
    - **Credential Stuffing (`High`):** `>= 2` distinct target usernames attempted from the same IP address.
    - **Privileged Account Targeting (`Medium`):** Any failed login attempt targeting sensitive administrative accounts (`root` or `admin`).
 
-3. **Report Risk Classification:**
+4. **Report Risk Classification & IP Enrichment:**
    - `Low` — No security alerts triggered.
    - `Medium` — Privileged-account targeting only.
    - `High` — Brute-force or credential-stuffing activity detected.
    - `Critical` — Two or more distinct attack types detected within the same log submission.
+   - Distinct suspicious IPs are enriched with network classification (`Private LAN` vs. `Public IP`) and deterministic simulated region/ASN context tags.
 
-4. **Interactive SOC Dashboard & Persistence:** Analysis reports are stored in MongoDB and rendered in a dark-theme SOC dashboard featuring real-time KPI cards, source/IP search, risk-level filtering (`All`, `Critical`, `High`, `Medium`, `Low`), a detailed per-IP alert inspection modal, JSON report export, and report deletion.
+5. **Interactive SOC Command Center:** Reports persist in MongoDB and render in a sidebar-driven SOC Command Center featuring real-time KPI cards, an **Attack Distribution** chart, a **Top Suspicious IPs** leaderboard, source/IP search, severity filter pills, a detailed alert modal with copy-only `UFW` / `iptables` mitigation rules, and JSON report export.
 
 ---
 
 ## 2. Features & Functionality
 
-- **Real-Time Security Overview:** Displays aggregate metrics across all stored reports (`Total Reports`, `Total Failed Attempts`, `Critical / High Alerts`, and `Unique Suspicious IPs`).
-- **Dual Log Input Modes:** Paste raw SSH logs directly, click **Load sample attack logs** for instant testing, or upload `.log`/`.txt` files (capped at 1 MB).
-- **Multi-Pattern Threat Engine:** Detects brute-force bursts, multi-user credential stuffing, and `root`/`admin` targeting simultaneously and computes overall report severity.
-- **Search & Risk Filtering:** Filter historical reports by source name or suspicious IP address and toggle severity pills (`All`, `Critical`, `High`, `Medium`, `Low`).
-- **Alert Breakdown Modal & JSON Export:** Inspect per-IP attempt counts, targeted usernames, attack categories, and download any report as a structured `.json` file for external incident documentation.
-- **Full CRUD Persistence:** Backed by MongoDB with input validation, HTTP status handling, and centralized error middleware.
+- **JWT Analyst Authentication:** Registration and login (`/api/auth/register`, `/api/auth/login`) with `bcryptjs` password hashing, token persistence, and protected `/api/reports` routes.
+- **Executive SOC Command Center UI:** Sidebar navigation (`Command Overview`, `Log Ingestion & Simulator`, `Threat Analytics`, `Incident Reports`), live status indicator, and 4 real-time KPI summary cards (`Total Reports`, `Total Failed Attempts`, `Critical / High Alerts`, `Unique Suspicious IPs`).
+- **Triple Log Input Modes:** Direct raw log pasting, validated `.log`/`.txt` file upload (1 MB cap), and a cancellable **Live SOC Stream Simulator**.
+- **Visual Threat Analytics:** Attack Distribution chart (Brute-Force vs. Credential Stuffing vs. Privileged Targeting) and ranked Top Offending IPs leaderboard.
+- **Enriched Alert Modal & Safe Mitigation Rules:** Displays simulated Geo-IP/ASN badges, per-IP alert breakdowns, one-click clipboard copy for `sudo ufw deny from <IP> to any port 22` and `iptables` rules (never auto-executed), and structured `.json` report export.
+- **Search, Filtering & CRUD Persistence:** Filter reports by source name or suspicious IP, toggle severity pills (`All`, `Critical`, `High`, `Medium`, `Low`), and delete outdated reports.
 
 ---
 
 ## 3. Technologies Used
 
 - **Frontend:** React.js (Vite), Tailwind CSS, JavaScript (ES6+), Fetch API
-- **Backend:** Node.js, Express.js, Mongoose ODM, CORS, `dotenv`
+- **Backend:** Node.js, Express.js, Mongoose ODM, `bcryptjs`, `jsonwebtoken`, CORS, `dotenv`
 - **Database:** MongoDB (Local / MongoDB Atlas)
 - **Testing:** Node.js built-in test runner (`node --test`)
 - **AI Development Assistant:** Code0 VS Code Extension (`frigga.code0`)
@@ -52,43 +58,50 @@ System administrators and SOC analysts frequently inspect raw `auth.log` or SSH 
 logsentinel-mern/
 ├── backend/
 │   ├── controllers/
+│   │   ├── authController.js     # Analyst registration & login with JWT issuance
 │   │   └── reportController.js   # Input validation, CRUD controllers, async error forwarding
 │   ├── middleware/
+│   │   ├── authMiddleware.js     # Bearer JWT verification protecting report routes
 │   │   └── errorHandler.js       # Centralized HTTP & Mongoose error handling middleware
 │   ├── models/
-│   │   └── LogReport.js          # Mongoose schema for reports, suspicious IPs, and alerts
+│   │   ├── User.js               # Mongoose schema for SOC analysts (hashed passwords)
+│   │   └── LogReport.js          # Mongoose schema for reports, alerts, and IP context
 │   ├── routes/
-│   │   └── reportRoutes.js       # REST API routes (/api/reports)
+│   │   ├── authRoutes.js         # Authentication endpoints (/api/auth)
+│   │   └── reportRoutes.js       # Protected report endpoints (/api/reports)
 │   ├── utils/
-│   │   ├── logParser.js          # Regex SSH log parser & multi-rule threat detection engine
-│   │   └── logParser.test.js     # Automated unit tests for detection rules & malformed lines
+│   │   ├── logParser.js          # Regex SSH log parser, detection engine & simulated IP context
+│   │   └── logParser.test.js     # Automated unit tests (8/8 passing)
 │   ├── .env.example              # Environment variable template
 │   ├── package.json
 │   └── server.js                 # Express server initialization, CORS, and MongoDB connection
 ├── frontend/
 │   ├── src/
-│   │   ├── components/           # SOC Header, Stats Cards, Log Upload/Form, Reports Table, Modal
+│   │   ├── components/           # AuthPage, Sidebar/Header, KPI Cards, SubmissionForm,
+│   │   │                         # ThreatAnalytics, ReportsTable, ReportDetailsModal
 │   │   ├── services/
-│   │   │   └── api.js            # Centralized REST API client (GET, POST, DELETE)
-│   │   ├── App.jsx               # Main dashboard state, search/filter logic, and handlers
+│   │   │   └── api.js            # Authenticated REST API client (Bearer token + CRUD)
+│   │   ├── App.jsx               # Main SOC workspace state, filtering, and analytics aggregation
 │   │   └── main.jsx              # React entry point
 │   ├── index.html
 │   ├── package.json
 │   ├── tailwind.config.js
 │   └── vite.config.js
-├── screenshots/                  # Dashboard & report modal screenshots
+├── screenshots/                  # Dashboard, analytics & modal screenshots
 ├── .gitignore
 └── README.md
 ```
 
 ### REST API Reference
 
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/reports` | Validate input, parse raw SSH logs, run threat detection, and store a report |
-| GET | `/api/reports` | Fetch all saved security analysis reports sorted newest-first |
-| GET | `/api/reports/:id` | Fetch a single detailed report by MongoDB ObjectId |
-| DELETE | `/api/reports/:id` | Delete a specific report record from MongoDB |
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| POST | `/api/auth/register` | Public | Register a new SOC analyst account and return a JWT |
+| POST | `/api/auth/login` | Public | Authenticate an existing analyst and return a JWT |
+| POST | `/api/reports` | Bearer JWT | Parse raw SSH logs, enrich suspicious IPs, and store report |
+| GET | `/api/reports` | Bearer JWT | Fetch all saved security analysis reports sorted newest-first |
+| GET | `/api/reports/:id` | Bearer JWT | Fetch a single detailed report by MongoDB ObjectId |
+| DELETE | `/api/reports/:id` | Bearer JWT | Delete a specific report record from MongoDB |
 
 ---
 
@@ -118,9 +131,10 @@ Create a `.env` file inside `backend/` (refer to `backend/.env.example`):
 ```env
 PORT=5000
 MONGODB_URI=mongodb://127.0.0.1:27017/logsentinel
+JWT_SECRET=logsentinel_super_secret_key_2026
 ```
 
-Run the backend unit tests to verify the log parser and threat detection rules:
+Run the backend unit tests to verify the log parser, detection rules, and IP enrichment:
 
 ```bash
 npm test
@@ -153,7 +167,7 @@ The Express server runs at `http://localhost:5000`.
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser.
+Open `http://localhost:5173` in your browser, register an analyst account, and access the SOC Command Center.
 
 ---
 
@@ -163,54 +177,54 @@ Open `http://localhost:5173` in your browser.
 
 ## 8. AI Development Experience (Code0 VS Code Extension)
 
-During development, I used the Code0 VS Code Extension as a structured planning and implementation assistant while independently inspecting, testing, and verifying every module.
+During development, I used the Code0 VS Code Extension across iterative planning and execution cycles while independently auditing, testing, and verifying every module.
 
 ### Activity 1: Backend MVC Scaffolding & SSH Threat Detection Engine
 
-**How Code0 Helped:** Generated a clean separation-of-concerns backend structure (models/, utils/, controllers/, routes/, middleware/) and implemented the regex-based SSH log parser in backend/utils/logParser.js for brute-force, credential-stuffing, and privileged-account detection.
+**How Code0 Helped:** Generated a modular backend architecture (models/, utils/, controllers/, routes/, middleware/) and built the regex-based SSH log parser in backend/utils/logParser.js for brute-force, credential-stuffing, and privileged-account detection.
 
-**Independent Verification:** Reviewed the regular expressions against syslog-timestamped and timestamp-free SSH lines, verified the severity escalation rules (Low → Medium → High → Critical), and executed npm test (6/6 unit tests passing).
+**Independent Verification:** Audited regex matching against syslog-timestamped and timestamp-free SSH lines, verified severity escalation (Low → Medium → High → Critical), and executed npm test.
 
-**Outcome:** Established a modular, well-tested Express API with proper input validation and centralized error handling.
+**Outcome:** Established a clean, testable REST API with input validation and centralized error handling.
 
 ### Activity 2: Schema Refinement & Timestamp-Free Log Support
 
-**How Code0 Helped:** Updated LogReport.js and logParser.js to handle raw timestamp-free SSH failure lines (Failed password for root from 192.168.1.45...), skip malformed lines cleanly, and deduplicate uniqueSuspiciousIPs.
+**How Code0 Helped:** Updated LogReport.js and logParser.js to handle raw timestamp-free SSH failure lines, skip malformed lines safely, and deduplicate uniqueSuspiciousIPs.
 
-**Independent Verification:** Audited Mongoose schema fields, verified CORS middleware setup in server.js, configured .env on port 5000, and tested report persistence across backend restarts.
+**Independent Verification:** Verified Mongoose schema constraints, CORS configuration, .env setup on port 5000, and MongoDB persistence across server restarts.
 
-**Outcome:** Eliminated parser failures on unformatted log lines and ensured reliable MongoDB storage.
+**Outcome:** Eliminated parser failures on unformatted log lines and ensured reliable database persistence.
 
-### Activity 3: SOC React Dashboard & REST API Integration
+### Activity 3: SOC React Dashboard & Analyst Triage Tools (.log/.txt Upload, Search, Filters & JSON Export)
 
-**How Code0 Helped:** Scaffolded the React + Vite + Tailwind CSS dashboard (frontend/src/components/ and frontend/src/services/api.js) with KPI summary cards, built-in sample attack logs, color-coded risk badges, and a detailed alert modal.
+**How Code0 Helped:** Scaffolded the React + Vite + Tailwind CSS dashboard and added validated .log/.txt file uploads (1 MB limit), source/IP search, risk-level filter pills, and one-click JSON report export.
 
-**Independent Verification:** Checked API endpoint paths and response payload handling ({ reports }, { report }) in api.js, ran npm run build to confirm zero build warnings, and verified create, inspect, reload persistence, and delete flows in the browser.
+**Independent Verification:** Tested file size/type validation, verified search/filter accuracy across severity levels, inspected exported .json files, and confirmed clean production builds (npm run check).
 
-**Outcome:** Delivered a responsive dark-theme SOC interface connected cleanly to the Express/MongoDB backend.
+**Outcome:** Delivered fast, analyst-friendly log ingestion, filtering, and reporting workflows.
 
-### Activity 4: .log / .txt File Upload Integration
+### Activity 4: Threat Analytics, Simulated IP Enrichment, Safe Firewall Rules & Live Stream Simulator
 
-**How Code0 Helped:** Extended the log submission form with client-side .log and .txt file upload support, a 1 MB size guard, and automatic population of the source name and log textarea.
+**How Code0 Helped:** Added an Attack Distribution chart, Top Suspicious IPs leaderboard, deterministic simulated region/ASN context tags (ipContext), copy-only UFW/iptables mitigation commands, and a cancellable live SSH attack stream simulator.
 
-**Independent Verification:** Tested valid .log/.txt uploads, verified oversized file rejection (> 1 MB), and confirmed that uploaded log contents parse identically to pasted logs.
+**Independent Verification:** Expanded unit tests to 8/8 passing (covering private LAN, public IP, and IPv6 classification), verified that firewall commands only copy to the clipboard without executing, and tested live streaming in the browser.
 
-**Outcome:** Streamlined analyst workflows by allowing direct upload of exported server log files.
+**Outcome:** Transformed the dashboard into an interactive SOC Threat Intelligence Console.
 
-### Activity 5: Report Search, Risk Filtering & JSON Export
+### Activity 5: JWT Analyst Authentication & Executive SOC UI Redesign
 
-**How Code0 Helped:** Added real-time search (matching source name or suspicious IP), risk-level filter pills (All, Critical, High, Medium, Low), and a one-click Export JSON download feature in the report details modal.
+**How Code0 Helped:** Implemented /api/auth/register and /api/auth/login (bcryptjs + jsonwebtoken), protected /api/reports with Bearer token middleware, and redesigned the frontend into a sidebar-driven executive SOC Command Center.
 
-**Independent Verification:** Tested multi-report filtering across severity levels and IP queries, inspected downloaded .json files for schema completeness, and verified zero browser console or network errors.
+**Independent Verification:** Synced backend/frontend worktree files, verified user registration/login persistence in MongoDB, confirmed unauthorized requests are rejected without a valid token, and validated the responsive layout in the browser.
 
-**Outcome:** Added practical SOC triage and incident-reporting capabilities to the dashboard.
+**Outcome:** Secured the platform with analyst authentication and delivered a cohesive, executive-ready user interface.
 
 ---
 
 ## 9. Known Limitations & Future Improvements
 
-**Supported Log Formats:** Currently supports OpenSSH Failed password and Invalid user log entries; future updates can add parsers for sudo, sshd public-key failures, and Windows Security Event XML logs.
+**Simulated Threat Intelligence:** Geo-IP/ASN tags are deterministically simulated for offline demonstration; production deployments can integrate MaxMind GeoLite2 or AbuseIPDB APIs.
 
-**Authentication & Access Control:** Designed as a single-analyst local SOC workspace; adding JWT authentication and role-based access control (RBAC) is planned for multi-user deployments.
+**Supported Log Formats:** Currently optimized for OpenSSH Failed password and Invalid user entries; future updates can add parsers for sudo, sshd public-key failures, and Windows Security Event XML logs.
 
-**Large File Processing:** Log submissions are capped at 1 MB per request for synchronous in-memory parsing; chunked streaming uploads can be added for multi-gigabyte archive files.
+**Large File Processing:** Synchronous uploads are capped at 1 MB per request; chunked streaming ingestion can be added for multi-gigabyte archive logs.
